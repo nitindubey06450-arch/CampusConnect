@@ -1,0 +1,40 @@
+:root {
+  --cc-font: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --cc-primary: #4f46e5;
+  --cc-primary-dark: #4338ca;
+  --cc-primary-soft: #eef2ff;
+  --cc-accent: #f97316;
+  --cc-accent-soft: #fff7ed;
+  --cc-bg: #f8fafc;
+  --cc-surface: #ffffff;
+  --cc-dark: #0f172a;
+  --cc-dark-canvas: #0b1120;
+  --cc-text: #0f172a;
+  --cc-text-secondary: #475569;
+  --cc-muted: #64748b;
+  --cc-border: #e2e8f0;
+  --cc-danger: #ef4444;
+  --cc-radius-sm: 10px;
+  --cc-radius-md: 16px;
+  --cc-radius-lg: 24px;
+  --cc-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+  --cc-shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
+  --cc-shadow-lg: 0 24px 56px rgba(15, 23, 42, 0.12);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  font-family: var(--cc-font);
+  color: var(--cc-text);
+  background-color: var(--cc-bg);
+  -webkit-font-smoothing: antialiased;
+}
