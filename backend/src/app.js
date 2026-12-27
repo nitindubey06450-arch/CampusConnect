@@ -30,7 +30,48 @@ app.use(cors());
 app.use (express.json({limit : "40kb"}));
 app.use(express.urlencoded({limit :"40kb" , extended : true }));   // check (used to parse the data ?)
 
+const FALLBACK_STUN_SERVERS = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun.cloudflare.com:3478" },
+];
+
 app.use("/api/v1/user" , userRoutes);
+
+app.get("/api/v1/turn", async (req, res) => {
+    const meteredDomain = process.env.METERED_DOMAIN;
+    const meteredApiKey = process.env.METERED_API_KEY;
+
+    if (!meteredDomain || !meteredApiKey) {
+        return res.json({ iceServers: FALLBACK_STUN_SERVERS, turnEnabled: false });
+    }
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const response = await fetch(
+            `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredApiKey)}`,
+            { signal: controller.signal }
+        );
+        clearTimeout(timer);
+
+        if (!response.ok) {
+            throw new Error(`Metered returned ${response.status}`);
+        }
+
+        const turnServers = await response.json();
+        if (Array.isArray(turnServers) && turnServers.length > 0) {
+            return res.json({
+                iceServers: [...FALLBACK_STUN_SERVERS, ...turnServers],
+                turnEnabled: true,
+            });
+        }
+    } catch (e) {
+        console.log("TURN credential fetch failed, falling back to STUN:", e.message);
+    }
+
+    return res.json({ iceServers: FALLBACK_STUN_SERVERS, turnEnabled: false });
+});
 
 app.get("/home" , (req,res) => {
     return res.json({"hello" : "world"});

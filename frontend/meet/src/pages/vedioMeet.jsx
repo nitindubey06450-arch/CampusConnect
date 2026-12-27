@@ -19,14 +19,12 @@ import server from "../environment";
 
 const server_url = server;
 
-const peerConfigConnections = {
-  iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
-    { urls: "stun:stun.cloudflare.com:3478" },
-  ],
-};
+const FALLBACK_ICE_SERVERS = [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
+];
 
 const normalizeRoomPath = () => {
   const cleaned = window.location.pathname.replace(/^\/+|\/+$/g, "");
@@ -37,6 +35,9 @@ export default function VideoMeetComponent() {
   const socketRef = useRef(null);
   const socketIdRef = useRef(null);
   const localVideoref = useRef(null);
+
+  const peerConfigRef = useRef({ iceServers: FALLBACK_ICE_SERVERS });
+  const iceServersPromiseRef = useRef(null);
 
   const connectionsRef = useRef({});
   const pendingCandidatesRef = useRef({});
@@ -181,6 +182,27 @@ export default function VideoMeetComponent() {
   useEffect(() => {
     let active = true;
 
+    const fetchIceServers = async () => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(`${server_url}/api/v1/turn`, {
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+            peerConfigRef.current = { iceServers: data.iceServers };
+          }
+        }
+      } catch (e) {
+        console.log("Using fallback STUN servers:", e.message);
+      }
+    };
+
+    iceServersPromiseRef.current = fetchIceServers();
+
     const initPermissions = async () => {
       setScreenAvailable(Boolean(navigator.mediaDevices?.getDisplayMedia));
       const { stream, gotVideo, gotAudio } = await acquireUserMedia(true, true);
@@ -249,7 +271,7 @@ export default function VideoMeetComponent() {
       return connectionsRef.current[socketListId];
     }
 
-    const pc = new RTCPeerConnection(peerConfigConnections);
+    const pc = new RTCPeerConnection(peerConfigRef.current);
     connectionsRef.current[socketListId] = pc;
 
     pc.onicecandidate = (event) => {
@@ -259,6 +281,31 @@ export default function VideoMeetComponent() {
           socketListId,
           JSON.stringify({ ice: event.candidate })
         );
+      }
+    };
+
+    pc.oniceconnectionstatechange = async () => {
+      const state = pc.iceConnectionState;
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.socketId === socketListId ? { ...v, iceState: state } : v
+        )
+      );
+      if (state === "failed" && socketRef.current && socketIdRef.current) {
+        try {
+          if (typeof pc.restartIce === "function") {
+            pc.restartIce();
+          }
+          const offer = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(offer);
+          socketRef.current.emit(
+            "signal",
+            socketListId,
+            JSON.stringify({ sdp: pc.localDescription })
+          );
+        } catch (e) {
+          console.log("ICE restart error:", e);
+        }
       }
     };
 
@@ -282,7 +329,9 @@ export default function VideoMeetComponent() {
         const exists = prev.some((v) => v.socketId === socketListId);
         const updated = exists
           ? prev.map((v) =>
-              v.socketId === socketListId ? { ...v, stream, name: peerName } : v
+              v.socketId === socketListId
+                ? { ...v, stream, name: peerName, iceState: pc.iceConnectionState }
+                : v
             )
           : [
               ...prev,
@@ -290,6 +339,7 @@ export default function VideoMeetComponent() {
                 socketId: socketListId,
                 name: peerName,
                 stream,
+                iceState: pc.iceConnectionState,
                 autoplay: true,
                 playsinline: true,
               },
@@ -626,6 +676,10 @@ export default function VideoMeetComponent() {
       setUsername(cleanName);
     }
 
+    if (iceServersPromiseRef.current) {
+      await iceServersPromiseRef.current;
+    }
+
     if (!window.localStream) {
       const { stream, gotVideo, gotAudio } = await acquireUserMedia(true, true);
       setVideoAvailable(gotVideo);
@@ -882,6 +936,11 @@ export default function VideoMeetComponent() {
                   ></video>
                   <span className={styles.participantTag}>
                     {remoteVideo.name || remoteVideo.socketId}
+                    {remoteVideo.iceState &&
+                    remoteVideo.iceState !== "connected" &&
+                    remoteVideo.iceState !== "completed"
+                      ? ` · ${remoteVideo.iceState}`
+                      : ""}
                   </span>
                 </div>
               ))
