@@ -69,6 +69,8 @@ export default function VideoMeetComponent() {
   const [videos, setVideos] = useState([]);
   const [socketConnected, setSocketConnected] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState({});
+  const remoteVideoElsRef = useRef({});
 
   const routeTo = useNavigate();
 
@@ -669,6 +671,40 @@ export default function VideoMeetComponent() {
     }
   };
 
+  const playRemoteVideo = (socketId) => {
+    const el = remoteVideoElsRef.current[socketId];
+    if (!el) return;
+    const p = el.play?.();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        setAutoplayBlocked((prev) =>
+          prev[socketId] ? { ...prev, [socketId]: false } : prev
+        );
+      }).catch(() => {
+        setAutoplayBlocked((prev) => ({ ...prev, [socketId]: true }));
+      });
+    }
+  };
+
+  const retryPeerConnection = async (socketListId) => {
+    const pc = connectionsRef.current[socketListId];
+    if (!pc || !socketRef.current || !socketIdRef.current) return;
+    try {
+      if (typeof pc.restartIce === "function") {
+        pc.restartIce();
+      }
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      socketRef.current.emit(
+        "signal",
+        socketListId,
+        JSON.stringify({ sdp: pc.localDescription })
+      );
+    } catch (e) {
+      console.log("ICE restart error:", e);
+    }
+  };
+
   const connect = async () => {
     const cleanName = username.trim() || "Guest";
     usernameRef.current = cleanName;
@@ -926,14 +962,40 @@ export default function VideoMeetComponent() {
                     className={styles.remoteVideo}
                     data-socket={remoteVideo.socketId}
                     ref={(ref) => {
-                      if (ref && remoteVideo.stream && ref.srcObject !== remoteVideo.stream) {
-                        ref.srcObject = remoteVideo.stream;
-                        ref.play?.().catch(() => {});
+                      if (ref) {
+                        remoteVideoElsRef.current[remoteVideo.socketId] = ref;
+                        if (remoteVideo.stream && ref.srcObject !== remoteVideo.stream) {
+                          ref.srcObject = remoteVideo.stream;
+                          playRemoteVideo(remoteVideo.socketId);
+                        }
+                      } else {
+                        delete remoteVideoElsRef.current[remoteVideo.socketId];
                       }
                     }}
+                    onLoadedMetadata={() => playRemoteVideo(remoteVideo.socketId)}
+                    onClick={() => playRemoteVideo(remoteVideo.socketId)}
                     autoPlay
                     playsInline
                   ></video>
+                  {autoplayBlocked[remoteVideo.socketId] ? (
+                    <button
+                      type="button"
+                      className={styles.tapToPlayOverlay}
+                      onClick={() => playRemoteVideo(remoteVideo.socketId)}
+                    >
+                      Tap to enable Audio & Video
+                    </button>
+                  ) : null}
+                  {remoteVideo.iceState === "failed" ||
+                  remoteVideo.iceState === "disconnected" ? (
+                    <button
+                      type="button"
+                      className={styles.retryConnBtn}
+                      onClick={() => retryPeerConnection(remoteVideo.socketId)}
+                    >
+                      Reconnect
+                    </button>
+                  ) : null}
                   <span className={styles.participantTag}>
                     {remoteVideo.name || remoteVideo.socketId}
                     {remoteVideo.iceState &&
