@@ -167,7 +167,7 @@ export default function Authentication() {
                 }}
               >
                 <img
-                  src="/Group video-pana (1).svg"
+                  src="/undraw_group-video_k4jx.svg"
                   alt="Group video call"
                   style={{ width: "100%", maxHeight: "170px", objectFit: "contain" }}
                 />
