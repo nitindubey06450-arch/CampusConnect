@@ -38,6 +38,7 @@ export default function VideoMeetComponent() {
 
   const peerConfigRef = useRef({ iceServers: FALLBACK_ICE_SERVERS });
   const iceServersPromiseRef = useRef(null);
+  const permissionsPromiseRef = useRef(null);
 
   const connectionsRef = useRef({});
   const pendingCandidatesRef = useRef({});
@@ -219,7 +220,7 @@ export default function VideoMeetComponent() {
       setLocalPreview(stream);
     };
 
-    initPermissions();
+    permissionsPromiseRef.current = initPermissions();
 
     return () => {
       active = false;
@@ -385,6 +386,9 @@ export default function VideoMeetComponent() {
 
     if (signal.sdp) {
       try {
+        if (signal.sdp.type === "offer" && pc.signalingState !== "stable") {
+          await pc.setLocalDescription({ type: "rollback" });
+        }
         await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
         await flushPendingCandidates(fromId, pc);
         if (signal.sdp.type === "offer") {
@@ -716,7 +720,15 @@ export default function VideoMeetComponent() {
       await iceServersPromiseRef.current;
     }
 
-    if (!window.localStream) {
+    if (permissionsPromiseRef.current) {
+      await permissionsPromiseRef.current;
+    }
+
+    if (
+      !window.localStream ||
+      window.localStream.getTracks().length === 0 ||
+      window.localStream.getTracks().every((t) => t.readyState === "ended")
+    ) {
       const { stream, gotVideo, gotAudio } = await acquireUserMedia(true, true);
       setVideoAvailable(gotVideo);
       setAudioAvailable(gotAudio);
